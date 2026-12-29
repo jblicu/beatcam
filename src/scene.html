@@ -167,6 +167,7 @@
           bind__blade="enabled: isPlaying && gameMode === 'classic'"
           bind__weapon-particles="enabled: isPlaying; gameMode: gameMode"
           bind__trail="colorScheme: colorScheme; enabled: isPlaying && gameMode === 'classic'"
+          camera-hand="hand: {{ hand }}"
           controller="hand: {{ hand }}"
           data-hand="{{ hand }}"
           haptics="events: mouseenter; dur: 35; force: 0.075"

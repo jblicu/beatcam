@@ -49,3 +49,7 @@ dump.rdb
 #Idea Project Files
 idea/
 .idea/
+
+# MediaPipe runtime and hand model, staged by `npm run fetch:mediapipe`.
+# Over 20 MB combined, so it is fetched rather than committed.
+/vendor/mediapipe
