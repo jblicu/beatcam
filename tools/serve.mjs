@@ -70,7 +70,23 @@ const server = createServer(async (req, res) => {
   }
 });
 
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Port ${PORT} is already in use, so nothing was started.`);
+    console.error('Something else is already serving on it. Either stop that, or');
+    console.error(`pick another port:   $env:PORT=8792; node tools/serve.mjs`);
+    console.error('');
+    console.error('To see what holds it:');
+    console.error(`  Get-NetTCPConnection -LocalPort ${PORT} -State Listen | ForEach-Object { Get-Process -Id $_.OwningProcess }`);
+    process.exit(1);
+  }
+  throw err;
+});
+
 server.listen(PORT, HOST, () => {
-  console.log(`BeatCam on http://${HOST}:${PORT}/  (serving ${ROOT})`);
+  // Print the directory, not just the port: the usual mistake is running a copy
+  // of this script that lives in another project and serving the wrong tree.
+  console.log(`serving  ${ROOT}`);
+  console.log(`at       http://${HOST}:${PORT}/`);
   console.log('Ctrl+C to stop.');
 });
