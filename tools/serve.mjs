@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PORT = Number(process.env.PORT || 8790);
-const HOST = '127.0.0.1';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -44,7 +43,7 @@ function safePath(urlPath) {
   return full;
 }
 
-const server = createServer(async (req, res) => {
+async function handler (req, res) {
   let target = safePath(req.url || '/');
   if (!target) {
     res.writeHead(403).end('Forbidden');
@@ -68,25 +67,64 @@ const server = createServer(async (req, res) => {
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
   }
-});
+}
 
-server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') {
-    console.error(`Port ${PORT} is already in use, so nothing was started.`);
-    console.error('Something else is already serving on it. Either stop that, or');
-    console.error(`pick another port:   $env:PORT=8792; node tools/serve.mjs`);
-    console.error('');
-    console.error('To see what holds it:');
-    console.error(`  Get-NetTCPConnection -LocalPort ${PORT} -State Listen | ForEach-Object { Get-Process -Id $_.OwningProcess }`);
-    process.exit(1);
-  }
-  throw err;
-});
+/**
+ * Bind both loopback stacks. On Windows `localhost` resolves to ::1 first, so a
+ * 127.0.0.1-only bind leaves the browser relying on fallback. Using `localhost`
+ * matters because Chrome and Edge exempt that name from HTTPS-First mode while
+ * force-upgrading a bare IP, which fails with ERR_SSL_PROTOCOL_ERROR.
+ *
+ * Still loopback only. Never bind 0.0.0.0 here; that publishes the project to
+ * the local network.
+ */
+const HOSTS = ['127.0.0.1', '::1'];
+let listening = 0;
+let reported = false;
 
-server.listen(PORT, HOST, () => {
+function announce () {
+  if (reported) { return; }
+  reported = true;
   // Print the directory, not just the port: the usual mistake is running a copy
   // of this script that lives in another project and serving the wrong tree.
   console.log(`serving  ${ROOT}`);
-  console.log(`at       http://${HOST}:${PORT}/`);
+  console.log(`at       http://localhost:${PORT}/`);
   console.log('Ctrl+C to stop.');
-});
+}
+
+for (const host of HOSTS) {
+  const server = createServer(handler);
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      // Only fatal if we have nothing serving. One stack failing while the
+      // other is up must not take down a working server.
+      if (listening > 0) {
+        console.warn(`note: ${host} was already bound on ${PORT}, continuing on the other stack.`);
+        return;
+      }
+      console.error(`Port ${PORT} is already in use, so nothing was started.`);
+      console.error('Something else is already serving on it. Either stop that, or');
+      console.error(`pick another port:   $env:PORT=8792; node tools/serve.mjs`);
+      console.error('');
+      console.error('To see what holds it:');
+      console.error(`  Get-NetTCPConnection -LocalPort ${PORT} -State Listen | ForEach-Object { Get-Process -Id $_.OwningProcess }`);
+      process.exit(1);
+    }
+    // A host that cannot be bound at all (IPv6 disabled) is not fatal as long
+    // as the other one came up.
+    if (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL') {
+      if (listening === 0 && host === HOSTS[HOSTS.length - 1]) {
+        console.error(`Could not bind any loopback address on port ${PORT}.`);
+        process.exit(1);
+      }
+      return;
+    }
+    throw err;
+  });
+
+  server.listen(PORT, host, () => {
+    listening++;
+    announce();
+  });
+}
